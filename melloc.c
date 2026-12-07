@@ -1,10 +1,8 @@
 #include "melloc.h"
 #include <errno.h>
 #include <stdarg.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
 
 void* hstart = NULL;
 void* hend = NULL;
@@ -23,6 +21,7 @@ static void dbg(char* fmt, ...) {
 }
 
 
+
 static void init() {
   // Initialize heap
   hstart = sbrk(INITIAL_MALLOC_MEM_BYTES);
@@ -38,9 +37,9 @@ static void init() {
 
 
   // Set the first free block with size = all of memory excl dummy end block
-  *(header *) (hstart + 4) = 48;
+  *(header *) ((char*) hstart + 4) = 48;
   // Set the end block to 0 and set the allocated bit to 1
-  *(header *) (hstart + 52) = 0 | 0b1;
+  *(header *) ((char*) hstart + 52) = 0 | 0b1;
 }
 
 /*
@@ -48,6 +47,37 @@ static void init() {
    assume 2word alignment
 */
 
+
+// examine the heap
+void xheap() {
+  if (hstart == NULL) {
+    dbg("Not initialized\n");
+    return;
+  }
+  int no_blocks = 0;
+  dbg("heap size: %d - ", hend - hstart);
+
+  void* cur = (char *) hstart + 4;
+
+  dbg("[");
+  while(1) {
+    // unpack header
+    header hdr = *(header*)cur;
+    uint32_t block_size = hdr & 0xFFFFFFF8;
+    int allocated = 0b1 & hdr;
+
+    // Exit if last block
+    if(block_size == 0) break;
+
+    // print current block
+    dbg("(%d, %d, %d),", (char*)cur - (char*)hstart, block_size, allocated );
+
+    // adv
+    cur = (char*) cur + block_size;
+  }
+
+  dbg("]\n");
+}
 
 void *malloc(size_t size) {
   // Run init if not already
