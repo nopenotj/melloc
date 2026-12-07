@@ -1,2 +1,5 @@
 compile_commands.json
 a.out
+test
+out/
+.gdb_history

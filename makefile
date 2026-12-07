@@ -1,10 +1,16 @@
+SRC := $(wildcard *.c)
+OBJS := $(patsubst %,out/%.o,$(SRC))
+CFLAGS := -g
 
+test: $(OBJS)
+	gcc $(CFLAGS) $(OBJS) -o $@
 
-a.out: main.c
-	gcc -g main.c
+out/%.c.o: %.c
+	mkdir -p $(@D)
+	gcc $(CFLAGS) -c $< -o $@
 
-run: a.out
-	./a.out
+run: test
+	./test
 
 compile_commands.json: makefile main.c
 	bear -- make -B a.out
