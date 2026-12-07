@@ -1,5 +1,6 @@
-
+#include "melloc.h"
 #include <errno.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,13 +9,19 @@
 void* hstart = NULL;
 void* hend = NULL;
 
-#define INITIAL_MALLOC_MEM_BYTES 64
 
+// No printf cause that shit needs malloc :(
+static void dbg(char* fmt, ...) {
+  char outbuf[256];
 
-char outbuf[256];
+  va_list ap;
+  va_start(ap, fmt);
+  vsprintf(outbuf, fmt, ap);
+  va_end(ap);
 
+  write(1, outbuf, strlen(outbuf));
+}
 
-typedef uint32_t header;
 
 static void init() {
   // Initialize heap
@@ -23,12 +30,11 @@ static void init() {
   // Failed to get current address of heap?
   if (hstart == (void*)-1) return;
   if ((uintptr_t)hstart & 0b111) {
-    sprintf(outbuf, "Memory is misaligned %p\n", hstart);
+    dbg("Memory is misaligned %p\n");
     hstart = (void*)-1;
-  } else sprintf(outbuf, "Memory is aligned %p\n", hstart);
+  } else dbg("Memory is aligned %p\n");
 
   hend = hstart + INITIAL_MALLOC_MEM_BYTES;
-  write(1, outbuf, strlen(outbuf));
 
 
   // Set the first free block with size = all of memory excl dummy end block
