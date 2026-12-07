@@ -36,16 +36,17 @@ static void init() {
   hend = hstart + INITIAL_MALLOC_MEM_BYTES;
 
 
+  // Size of first block
+  int size_init = INITIAL_MALLOC_MEM_BYTES - 4 - sizeof(header);
+
   // Set the first free block with size = all of memory excl dummy end block
-  *(header *) ((char*) hstart + 4) = 48;
+  *(header *) ((char*) hstart + 4) = size_init;
+  // Also add footer for the first free block
+  *(header *) ((char*) hstart + size_init - sizeof(header)) = size_init;
   // Set the end block to 0 and set the allocated bit to 1
-  *(header *) ((char*) hstart + 52) = 0 | 0b1;
+  *(header *) ((char*) hstart + size_init) = 0 | 0b1;
 }
 
-/*
-   seems like hstart is already dword aligned
-   assume 2word alignment
-*/
 
 
 // examine the heap
@@ -69,8 +70,16 @@ void xheap() {
     // Exit if last block
     if(block_size == 0) break;
 
+
     // print current block
-    dbg("(%d, %d, %d),", (char*)cur - (char*)hstart, block_size, allocated );
+    dbg("(%d, %d, %d", (char*)cur - (char*)hstart, block_size, allocated );
+
+    // If its a free block, check for valid footer
+    if (!allocated) {
+      header ftr = *(header *)((char*) cur + block_size - sizeof(header));
+      dbg(", %d",hdr == ftr);
+    }
+    dbg("),");
 
     // adv
     cur = (char*) cur + block_size;
@@ -106,6 +115,11 @@ void *malloc(size_t size) {
     if (!allocated && block_size >= size + sizeof(header)) {
       // Set allocated flag
       *(header *) curr |= 0b1;
+
+      // Split the block if there is excess (of some threshold?)
+      int excess = block_size - size - sizeof(header);
+      
+
       return curr + 4;
     } 
 
@@ -115,6 +129,11 @@ void *malloc(size_t size) {
 }
 void free(void *p) { 
   header* hdr = p - 4;
+
   // Clear flag
   *hdr &= (0xFFFFFFFF ^ 0b1);
+
+  // Add ftr to free block
+  *(header*) ((char*) hdr + *hdr - sizeof(header)) = *hdr;
+  
 }
