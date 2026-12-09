@@ -89,6 +89,16 @@ void xheap() {
 }
 
 void *malloc(size_t size) {
+
+  // We need to allocate a block that includes a header too
+  size += sizeof(header);
+
+  // We need to round the size up to nearest mul of 8 to maintain alignment
+  size = (size & ~0x7) + (size & 0x7 ? 8 : 0);
+
+  // Round up to MIN_BLOCK_SIZE
+  size = size < MIN_BLOCK_SIZE ? MIN_BLOCK_SIZE : size;
+
   // Run init if not already
   if (hstart == NULL) init();
   if(hstart == (void*) -1 || hend == (void*) -1) {
@@ -112,13 +122,21 @@ void *malloc(size_t size) {
     }
 
     // check whether current block is good
-    if (!allocated && block_size >= size + sizeof(header)) {
-      // Set allocated flag
-      *(header *) curr |= 0b1;
+    if (!allocated && block_size >= size) {
 
       // Split the block if there is excess (of some threshold?)
-      int excess = block_size - size - sizeof(header);
+      if (block_size - size > MIN_BLOCK_SIZE) {
+
+        // update size of curr block
+        *(header*) curr = size;
+
+        // create new block
+        *(header*) ((char*) curr + size) = block_size - size;
+        *(header*) ((char*) curr + block_size - 4) = block_size - size;
+      };
       
+      // Set allocated flag
+      *(header *) curr |= 0b1;
 
       return curr + 4;
     } 

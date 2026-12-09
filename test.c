@@ -3,7 +3,6 @@
 #include <string.h>
 
 int main() {
-  xheap();
   void * ptr =  malloc(10);
   if (ptr == NULL) {
     perror("malloc");
