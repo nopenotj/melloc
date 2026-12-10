@@ -27,7 +27,6 @@ static void init() {
   // Initialize heap
   hstart = sbrk(CHUNK_SIZE);
 
-  // Failed to get current address of heap?
   if (hstart == (void*)-1) return;
   if ((uintptr_t)hstart & 0b111) {
     dbg("Memory is misaligned %p\n", hstart);
@@ -134,13 +133,22 @@ void *malloc(size_t req_size) {
         return NULL;
       }
 
+      // Coalesce if prev block is free
+      int prev_free = ! (*(header *) curr >> 1 & 0b1);
+      header free_size;
+      if (prev_free) {
+        header prev_size = *(header*) ((char*) curr - 4) & ~0x7;
+        curr = (char*) curr - prev_size;
+        free_size = CHUNK_SIZE + prev_size;
+      } else free_size = CHUNK_SIZE;
+
       // update freelist
       int prev_alloc = *(header*)curr & 0b10;
-      * (header*) curr = CHUNK_SIZE | prev_alloc;
-      * (header*) ((char*) curr + CHUNK_SIZE - 4) = CHUNK_SIZE | prev_alloc;
+      * (header*) curr = free_size | prev_alloc;
+      * (header*) ((char*) curr + free_size - 4) = free_size | prev_alloc;
 
       // update end block
-      *(header*) ((char*) curr + CHUNK_SIZE) = 0b1;
+      *(header*) ((char*) curr + free_size) = 0b1;
 
       hend += CHUNK_SIZE;
 
