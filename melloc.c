@@ -25,7 +25,7 @@ static void dbg(const char* fmt, ...) {
 
 static void init() {
   // Initialize heap
-  hstart = sbrk(INITIAL_MALLOC_MEM_BYTES);
+  hstart = sbrk(CHUNK_SIZE);
 
   // Failed to get current address of heap?
   if (hstart == (void*)-1) return;
@@ -34,11 +34,11 @@ static void init() {
     hstart = (void*)-1;
   } else dbg("Memory is aligned %p\n");
 
-  hend = hstart + INITIAL_MALLOC_MEM_BYTES;
+  hend = hstart + CHUNK_SIZE;
 
 
   // Size of first block
-  int size_init = INITIAL_MALLOC_MEM_BYTES - 4 - sizeof(header);
+  int size_init = CHUNK_SIZE - 4 - sizeof(header);
 
   // Set the first free block with size = all of memory excl dummy end block. We also set the prev_alloc bit so we dont try to coalesce past the first block
   *(header *) ((char*) hstart + 4) = size_init | 0b10;
@@ -71,7 +71,10 @@ void xheap(const char * pre) {
     int allocated = 0b1 & hdr;
 
     // Exit if last block
-    if(block_size == 0) break;
+    if(block_size == 0) {
+      dbg("(end, %d%d)", prev_allocated, allocated);
+      break;
+    }
 
 
     // print current block
@@ -91,7 +94,9 @@ void xheap(const char * pre) {
   dbg("]\n");
 }
 
-void *malloc(size_t size) {
+void *malloc(size_t req_size) {
+
+  size_t size = req_size;
 
   // We need to allocate a block that includes a header too
   size += sizeof(header);
@@ -118,10 +123,24 @@ void *malloc(size_t size) {
     uint32_t block_size = hdr & 0xFFFFFFF8;
     int allocated = 0b1 & hdr;
     
+    // Reached end of free list
     if (block_size == 0) {
-      // Reached end of free list.
-      errno = ENOMEM;
-      return NULL;
+      // increase heap
+      void* rv = sbrk(CHUNK_SIZE);
+
+      // failed to increase heap
+      if (rv == (void *)-1) { 
+        errno = ENOMEM;
+        return NULL;
+      }
+
+      // update freelist
+      int prev_alloc = *(header*)curr & 0b10;
+      * (header*) curr = CHUNK_SIZE | prev_alloc;
+
+      hend += CHUNK_SIZE;
+
+      return malloc(req_size);
     }
 
     // check whether current block is good
@@ -130,16 +149,19 @@ void *malloc(size_t size) {
       // Split the block if there is excess (of some threshold?)
       if (block_size - size > MIN_BLOCK_SIZE) {
 
-        // update size of curr block
-        *(header*) curr = (*(header*)curr & 0b111) | size;
+        // update size of curr block and set alloc=true
+        *(header*) curr = (*(header*)curr & 0b111) | size | 0b1;
 
-        // create new block and set prev_block_alloc bit
+        // create new block and set flags
         *(header*) ((char*) curr + size) = (block_size - size) | 0b10;
         *(header*) ((char*) curr + block_size - 4) = (block_size - size) | 0b10;
-      };
-      
-      // Set allocated flag
-      *(header *) curr |= 0b1;
+
+      } else {
+
+        // If no split just set flags for cur and next
+        *(header *) curr |= 0b1;
+        *(header *) (curr  + block_size) |= 0b10;
+      }
 
       return curr + 4;
     } 
