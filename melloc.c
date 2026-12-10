@@ -30,9 +30,9 @@ static void init() {
   // Failed to get current address of heap?
   if (hstart == (void*)-1) return;
   if ((uintptr_t)hstart & 0b111) {
-    dbg("Memory is misaligned %p\n");
+    dbg("Memory is misaligned %p\n", hstart);
     hstart = (void*)-1;
-  } else dbg("Memory is aligned %p\n");
+  } else dbg("Memory is aligned %p\n", hstart);
 
   hend = hstart + CHUNK_SIZE;
 
@@ -43,9 +43,9 @@ static void init() {
   // Set the first free block with size = all of memory excl dummy end block. We also set the prev_alloc bit so we dont try to coalesce past the first block
   *(header *) ((char*) hstart + 4) = size_init | 0b10;
   // Also add footer for the first free block
-  *(header *) ((char*) hstart + size_init - sizeof(header)) = size_init | 0b10;
+  *(header *) ((char*) hstart + size_init) = size_init | 0b10;
   // Set the end block to 0 and set the allocated bit to 1
-  *(header *) ((char*) hstart + size_init) = 0 | 0b1;
+  *(header *) ((char*) hstart + 4 + size_init) = 0 | 0b1;
 }
 
 
@@ -137,6 +137,10 @@ void *malloc(size_t req_size) {
       // update freelist
       int prev_alloc = *(header*)curr & 0b10;
       * (header*) curr = CHUNK_SIZE | prev_alloc;
+      * (header*) ((char*) curr + CHUNK_SIZE - 4) = CHUNK_SIZE | prev_alloc;
+
+      // update end block
+      *(header*) ((char*) curr + CHUNK_SIZE) = 0b1;
 
       hend += CHUNK_SIZE;
 
@@ -147,7 +151,7 @@ void *malloc(size_t req_size) {
     if (!allocated && block_size >= size) {
 
       // Split the block if there is excess (of some threshold?)
-      if (block_size - size > MIN_BLOCK_SIZE) {
+      if (block_size - size >= MIN_BLOCK_SIZE) {
 
         // update size of curr block and set alloc=true
         *(header*) curr = (*(header*)curr & 0b111) | size | 0b1;
@@ -179,10 +183,10 @@ void free(void *p) {
 
   // Check if nxt / prev are free
   int prev_free = ! ((*hdr >> 1) & 0b1);
-  int nxt_free = *((char*)hdr + block_size) & 0b1;
+  int nxt_free = ! (*((char*)hdr + block_size) & 0b1);
 
   // Compute relevant nxt/prev stats
-  header * prev_tail = (header*)((char*)hdr - 4);
+  header * prev_tail = (header*)((char*)hdr - 4); // Only exists if prev_free
   uint32_t prev_size = *prev_tail & ~0x7;
   header * next_hdr = (header*)((char*)hdr + block_size);
   uint32_t next_size = *next_hdr & ~0x7;
@@ -193,20 +197,26 @@ void free(void *p) {
   // Coalesce (4 Scenarios)
   // 1. FCF 
   if (   prev_free &&   nxt_free ) { 
-    cur = hdr - prev_size;
+    cur = (header *) ((char*)hdr - prev_size);
     size = prev_size + block_size + next_size;
   }
 
   // 2. ACF
   if ( ! prev_free &&   nxt_free ) { 
+    // Clear flag
+    *hdr &= (0xFFFFFFFF ^ 0b1);
+
     cur = hdr;
     size = block_size + next_size;
   }
 
   // 3. FCA
   if (   prev_free && ! nxt_free ) { 
-    cur = hdr - prev_size;
+    cur = (header *) ((char*)hdr - prev_size);
     size = prev_size + block_size;
+
+    // Unset prev_alloc bit for nxt
+    *next_hdr &= ~0b10;
   }
 
   // 4. ACA 
@@ -216,6 +226,9 @@ void free(void *p) {
 
     cur = hdr;
     size = block_size;
+
+    // Unset prev_alloc bit for nxt
+    *next_hdr &= ~0b10;
   }
 
   // Set new header and footer
