@@ -1,6 +1,7 @@
 #include "melloc.h"
 #include <errno.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -9,7 +10,7 @@ void* hend = NULL;
 
 
 // No printf cause that shit needs malloc :(
-static void dbg(char* fmt, ...) {
+static void dbg(const char* fmt, ...) {
   char outbuf[256];
 
   va_list ap;
@@ -39,10 +40,10 @@ static void init() {
   // Size of first block
   int size_init = INITIAL_MALLOC_MEM_BYTES - 4 - sizeof(header);
 
-  // Set the first free block with size = all of memory excl dummy end block
-  *(header *) ((char*) hstart + 4) = size_init;
+  // Set the first free block with size = all of memory excl dummy end block. We also set the prev_alloc bit so we dont try to coalesce past the first block
+  *(header *) ((char*) hstart + 4) = size_init | 0b10;
   // Also add footer for the first free block
-  *(header *) ((char*) hstart + size_init - sizeof(header)) = size_init;
+  *(header *) ((char*) hstart + size_init - sizeof(header)) = size_init | 0b10;
   // Set the end block to 0 and set the allocated bit to 1
   *(header *) ((char*) hstart + size_init) = 0 | 0b1;
 }
@@ -50,7 +51,8 @@ static void init() {
 
 
 // examine the heap
-void xheap() {
+void xheap(const char * pre) {
+  if (pre != NULL) dbg(pre);
   if (hstart == NULL) {
     dbg("Not initialized\n");
     return;
@@ -65,6 +67,7 @@ void xheap() {
     // unpack header
     header hdr = *(header*)cur;
     uint32_t block_size = hdr & 0xFFFFFFF8;
+    int prev_allocated = 0b1 & (hdr >> 1);
     int allocated = 0b1 & hdr;
 
     // Exit if last block
@@ -72,7 +75,7 @@ void xheap() {
 
 
     // print current block
-    dbg("(%d, %d, %d", (char*)cur - (char*)hstart, block_size, allocated );
+    dbg("(%d, %d, %d%d", (char*)cur - (char*)hstart, block_size, prev_allocated, allocated );
 
     // If its a free block, check for valid footer
     if (!allocated) {
@@ -128,11 +131,11 @@ void *malloc(size_t size) {
       if (block_size - size > MIN_BLOCK_SIZE) {
 
         // update size of curr block
-        *(header*) curr = size;
+        *(header*) curr = (*(header*)curr & 0b111) | size;
 
-        // create new block
-        *(header*) ((char*) curr + size) = block_size - size;
-        *(header*) ((char*) curr + block_size - 4) = block_size - size;
+        // create new block and set prev_block_alloc bit
+        *(header*) ((char*) curr + size) = (block_size - size) | 0b10;
+        *(header*) ((char*) curr + block_size - 4) = (block_size - size) | 0b10;
       };
       
       // Set allocated flag
@@ -146,12 +149,56 @@ void *malloc(size_t size) {
   }
 }
 void free(void *p) { 
+  if (p == NULL) return;
   header* hdr = p - 4;
+  uint32_t block_size = *hdr & ~0x7;
+  int allocated = *hdr & 0b1;
 
-  // Clear flag
-  *hdr &= (0xFFFFFFFF ^ 0b1);
 
-  // Add ftr to free block
-  *(header*) ((char*) hdr + *hdr - sizeof(header)) = *hdr;
+  // Check if nxt / prev are free
+  int prev_free = ! ((*hdr >> 1) & 0b1);
+  int nxt_free = *((char*)hdr + block_size) & 0b1;
+
+  // Compute relevant nxt/prev stats
+  header * prev_tail = (header*)((char*)hdr - 4);
+  uint32_t prev_size = *prev_tail & ~0x7;
+  header * next_hdr = (header*)((char*)hdr + block_size);
+  uint32_t next_size = *next_hdr & ~0x7;
+
+
+  header* cur; uint32_t size;
+
+  // Coalesce (4 Scenarios)
+  // 1. FCF 
+  if (   prev_free &&   nxt_free ) { 
+    cur = hdr - prev_size;
+    size = prev_size + block_size + next_size;
+  }
+
+  // 2. ACF
+  if ( ! prev_free &&   nxt_free ) { 
+    cur = hdr;
+    size = block_size + next_size;
+  }
+
+  // 3. FCA
+  if (   prev_free && ! nxt_free ) { 
+    cur = hdr - prev_size;
+    size = prev_size + block_size;
+  }
+
+  // 4. ACA 
+  if ( ! prev_free && ! nxt_free ) {
+    // Clear flag
+    *hdr &= (0xFFFFFFFF ^ 0b1);
+
+    cur = hdr;
+    size = block_size;
+  }
+
+  // Set new header and footer
+  header new_hdr = (*cur & 0b111) | size;
+  *(header*) ((char*) cur) = new_hdr;
+  *(header*) ((char*) cur + size - sizeof(header)) = new_hdr;
   
 }

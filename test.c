@@ -9,9 +9,19 @@ int main() {
     return -1;
   };
   strcpy(ptr, "abcdefghi");
-  xheap();
+  xheap(NULL);
   void* h = malloc(1);
-  xheap();
-  free(ptr);
-  xheap();
+  xheap(NULL);
+  void* h1 = malloc(1);
+  xheap(NULL);
+  free(h);
+  xheap(NULL);
+  for(;;) {
+    ptr = malloc(1);
+    if (ptr == NULL) {
+      perror("malloc");
+      return -1;
+    };
+    xheap(NULL);
+  }
 }
