@@ -3,7 +3,7 @@
 #include <string.h>
 
 int main() {
-  malloc(100);
+  void* _ = malloc(100);
   xheap(NULL);
   void * ptr =  malloc(10);
   xheap(NULL);

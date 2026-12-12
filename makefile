@@ -5,6 +5,12 @@ CFLAGS := -g
 test: $(OBJS)
 	gcc $(CFLAGS) $(OBJS) -o $@
 
+out/libmelloc.a: $(filter-out out/test.c%, $(OBJS))
+	ar rcs $@ $^
+
+out/libmelloc.so: melloc.c
+	gcc -fPIC -shared -o $@ melloc.c
+
 out/%.c.o: %.c
 	mkdir -p $(@D)
 	gcc $(CFLAGS) -c $< -o $@
